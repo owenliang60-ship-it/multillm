@@ -1,9 +1,4 @@
 // Vercel Serverless Function - 支持多模型选择
-// 更新：增加模型选择、合成器选择
-
-export const config = {
-  runtime: 'edge',
-};
 
 // 可用模型配置
 const MODELS = {
@@ -11,7 +6,7 @@ const MODELS = {
     'gpt-4o': { name: 'GPT-4o', id: 'gpt-4o' },
     'gpt-4-turbo': { name: 'GPT-4 Turbo', id: 'gpt-4-turbo' },
     'gpt-4o-mini': { name: 'GPT-4o Mini', id: 'gpt-4o-mini' },
-    'o1': {name: 'o1', id: 'o1'},
+    'o1': { name: 'o1', id: 'o1' },
     'o1-mini': { name: 'o1 Mini', id: 'o1-mini' },
   },
   anthropic: {
@@ -26,28 +21,27 @@ const MODELS = {
   }
 };
 
-export default async function handler(request) {
-  if (request.method === 'OPTIONS') {
-    return new Response(null, {
-      headers: {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
-      },
-    });
+export default async function handler(req, res) {
+  // CORS
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
   }
 
-  if (request.method !== 'POST') {
-    return new Response('Method not allowed', { status: 405 });
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
   }
 
   try {
-    const body = await request.json();
+    const body = req.body;
     const { action } = body;
 
     // 返回可用模型列表
     if (action === 'getModels') {
-      return jsonResponse({ models: MODELS });
+      return res.status(200).json({ models: MODELS });
     }
 
     const { provider, model, prompt, context, apiKey, responses } = body;
@@ -74,24 +68,14 @@ export default async function handler(request) {
         result = await synthesize(prompt, responses, keys, body.synthesizer);
         break;
       default:
-        return jsonResponse({ error: 'Unknown provider' }, 400);
+        return res.status(400).json({ error: 'Unknown provider' });
     }
 
-    return jsonResponse(result);
+    return res.status(200).json(result);
 
   } catch (error) {
-    return jsonResponse({ error: error.message }, 500);
+    return res.status(500).json({ error: error.message });
   }
-}
-
-function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-    },
-  });
 }
 
 // OpenAI
@@ -104,7 +88,7 @@ async function callOpenAI(prompt, context, apiKey, modelKey = 'gpt-4o') {
   messages.push({ role: 'user', content: prompt });
 
   const start = Date.now();
-  
+
   try {
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -138,7 +122,7 @@ async function callAnthropic(prompt, context, apiKey, modelKey = 'claude-sonnet-
   if (!apiKey) return { error: '未配置 Anthropic 密钥' };
 
   const modelConfig = MODELS.anthropic[modelKey] || MODELS.anthropic['claude-sonnet-4'];
-  
+
   const body = {
     model: modelConfig.id,
     max_tokens: 4000,
@@ -147,7 +131,7 @@ async function callAnthropic(prompt, context, apiKey, modelKey = 'claude-sonnet-
   if (context) body.system = `用户背景：${context}`;
 
   const start = Date.now();
-  
+
   try {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -181,7 +165,7 @@ async function callGoogle(prompt, context, apiKey, modelKey = 'gemini-2.5-flash'
   const fullPrompt = context ? `用户背景：${context}\n\n问题：${prompt}` : prompt;
 
   const start = Date.now();
-  
+
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${modelConfig.id}:generateContent?key=${apiKey}`,
@@ -276,7 +260,7 @@ ${responses}
 
   try {
     let result;
-    
+
     switch (synthesizer) {
       case 'openai':
         if (!keys.openai) return { error: '合成需要 OpenAI 密钥' };
